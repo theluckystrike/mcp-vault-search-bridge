@@ -1,0 +1,11 @@
+{
+  "id": "mcp-vault-search-bridge",
+  "name": "MCP Vault Search Bridge",
+  "version": "1.0.0",
+  "minAppVersion": "1.6.0",
+  "description": "Expose read-only local Obsidian vault full-text and frontmatter search to MCP desktop clients.",
+  "author": "Mike (NoteMods)",
+  "authorUrl": "https://notemods.com/",
+  "fundingUrl": "https://github.com/sponsors/theluckystrike/sponsorships?tier_id=690565",
+  "isDesktopOnly": false
+}

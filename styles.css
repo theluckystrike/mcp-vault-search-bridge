@@ -1,0 +1,29 @@
+.pf-pro-value-card {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	padding: 12px 14px;
+	margin: 10px 0;
+}
+.pf-pro-value-card-headline {
+	font-weight: 600;
+	margin: 0 0 6px;
+}
+.pf-pro-value-card-features {
+	margin: 6px 0 8px 18px;
+	padding: 0;
+}
+.pf-pro-value-card-cta-primary {
+	display: inline-block;
+	padding: 6px 12px;
+	border-radius: 6px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-weight: 600;
+	text-decoration: none;
+	margin-right: 10px;
+}
+.pf-pro-value-card-activate {
+	font-size: 0.88em;
+	color: var(--text-muted);
+	margin: 6px 0;
+}
