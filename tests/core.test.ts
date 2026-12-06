@@ -1,5 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { isPathAllowed, searchDocs } from '../src/core';
+import {
+	isPathAllowed,
+	parseAllowedFolders,
+	searchDocs,
+	validateAllowedFolders,
+} from '../src/core';
+import {
+	isTier2ThresholdMet,
+	PRO_MONTHLY_CHECKOUT_URL,
+	PRO_SPONSOR_CHECKOUT_URL,
+	PRO_VALUE_HEADLINE,
+	TIER2_CUTOFF_MS,
+} from '../src/license/pro-value-card';
 
 describe('mcp-vault-search-bridge core', () => {
 	it('enforces folder allowlists with Windows path normalization and blocks traversal', () => {
@@ -39,5 +51,37 @@ describe('mcp-vault-search-bridge core', () => {
 		expect(hits).toHaveLength(1);
 		expect(hits[0].path).toBe('Projects/Arch.md');
 		expect(hits[0].snippet).toContain('token budget');
+	});
+
+	it('parses and validates allowed folders while rejecting traversal paths', () => {
+		expect(parseAllowedFolders('Projects, Notes\\Public, ../Secret, Projects')).toEqual([
+			'Projects',
+			'Notes/Public',
+		]);
+		const validated = validateAllowedFolders('Projects, ../Escape, Notes/Public');
+		expect(validated.valid).toEqual(['Projects', 'Notes/Public']);
+		expect(validated.rejected).toEqual(['../Escape']);
+	});
+
+	it('safely ignores malformed or null documents during search', () => {
+		const dirtyDocs = [
+			null,
+			undefined,
+			{ path: 'Valid.md', title: '', tags: null, body: 'Safe fallback search term' },
+		] as unknown as Parameters<typeof searchDocs>[0];
+		const hits = searchDocs(dirtyDocs, 'fallback');
+		expect(hits).toHaveLength(1);
+		expect(hits[0].path).toBe('Valid.md');
+		expect(hits[0].title).toBe('Valid.md');
+	});
+
+	it('exposes both lifetime and monthly Pro checkout URLs with TIER2_CUTOFF_MS intact', () => {
+		expect(PRO_SPONSOR_CHECKOUT_URL).toContain('tier_id=690565&frequency=one-time');
+		expect(PRO_MONTHLY_CHECKOUT_URL).toContain('tier_id=690564&frequency=recurring');
+		expect(PRO_VALUE_HEADLINE).toContain('278+');
+		expect(TIER2_CUTOFF_MS).toBe(Date.parse('2026-12-04T00:00:00Z'));
+		expect(isTier2ThresholdMet(29, true, TIER2_CUTOFF_MS)).toBe(true);
+		expect(isTier2ThresholdMet(9, false, TIER2_CUTOFF_MS)).toBe(true);
+		expect(isTier2ThresholdMet(15, true, TIER2_CUTOFF_MS - 1)).toBe(true);
 	});
 });

@@ -28,11 +28,48 @@ export function normalizeFolderPath(p: string): string {
 	return stack.join('/');
 }
 
+export function parseAllowedFolders(raw: string): string[] {
+	if (typeof raw !== 'string' || !raw.trim()) return [];
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const part of raw.split(/[,\n]+/)) {
+		const trimmed = part.trim();
+		if (!trimmed) continue;
+		const normalized = normalizeFolderPath(trimmed);
+		if (!normalized || normalized === '..' || seen.has(normalized)) continue;
+		seen.add(normalized);
+		result.push(normalized);
+	}
+	return result;
+}
+
+export function validateAllowedFolders(raw: string): { valid: string[]; rejected: string[] } {
+	if (typeof raw !== 'string' || !raw.trim()) return { valid: [], rejected: [] };
+	const valid: string[] = [];
+	const rejected: string[] = [];
+	const seen = new Set<string>();
+	for (const part of raw.split(/[,\n]+/)) {
+		const trimmed = part.trim();
+		if (!trimmed) continue;
+		const normalized = normalizeFolderPath(trimmed);
+		if (normalized === '..') {
+			rejected.push(trimmed);
+			continue;
+		}
+		if (!normalized || seen.has(normalized)) continue;
+		seen.add(normalized);
+		valid.push(normalized);
+	}
+	return { valid, rejected };
+}
+
 export function isPathAllowed(docPath: string, allowFolders: string[]): boolean {
+	if (typeof docPath !== 'string' || !docPath.trim()) return false;
 	const normDoc = normalizeFolderPath(docPath);
 	if (normDoc === '..') return false;
 	if (!Array.isArray(allowFolders) || allowFolders.length === 0) return true;
 	return allowFolders.some((f) => {
+		if (typeof f !== 'string') return false;
 		const nf = normalizeFolderPath(f);
 		if (nf === '..') return false;
 		return nf === '' || normDoc === nf || normDoc.startsWith(`${nf}/`);
@@ -77,10 +114,14 @@ export function searchDocs(docs: SearchDoc[], query: string, allowFolders: strin
 
 	const hits: SearchHit[] = [];
 	for (const doc of docs) {
+		if (!doc || typeof doc !== 'object' || typeof doc.path !== 'string') continue;
 		if (!isPathAllowed(doc.path, allowFolders)) continue;
-		const hayTitle = (doc.title || '').toLowerCase();
-		const hayBody = (doc.body || '').toLowerCase();
-		const normTags = (doc.tags || []).map((t) => String(t).replace(/^#/, '').toLowerCase());
+		const hayTitle = typeof doc.title === 'string' ? doc.title.toLowerCase() : '';
+		const bodyText = typeof doc.body === 'string' ? doc.body : '';
+		const hayBody = bodyText.toLowerCase();
+		const normTags = Array.isArray(doc.tags)
+			? doc.tags.filter((t) => t !== null && t !== undefined).map((t) => String(t).replace(/^#/, '').toLowerCase())
+			: [];
 		const hayTags = normTags.join(' ');
 		const hayFm = stringifyFrontmatter(doc.frontmatter);
 
@@ -111,8 +152,8 @@ export function searchDocs(docs: SearchDoc[], query: string, allowFolders: strin
 				}
 			}
 			const start = bestIdx === -1 ? 0 : Math.max(0, bestIdx - 30);
-			const snippet = (doc.body || '').slice(start, start + 140).replace(/\s+/g, ' ').trim();
-			hits.push({ path: doc.path, title: doc.title, score, snippet });
+			const snippet = bodyText.slice(start, start + 140).replace(/\s+/g, ' ').trim();
+			hits.push({ path: doc.path, title: typeof doc.title === 'string' && doc.title ? doc.title : doc.path, score, snippet });
 		}
 	}
 	hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
