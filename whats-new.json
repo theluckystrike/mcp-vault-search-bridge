@@ -1,0 +1,9 @@
+{
+  "version": "1.1.0",
+  "date": "2026-12-06",
+  "changes": [
+    "Added path traversal normalization in folder allowlist checks to block dot-dot escape paths.",
+    "Added quoted phrase search, #tag filtering, frontmatter matching, and multi-term snippet anchoring.",
+    "Added an allowed folders setting in plugin settings."
+  ]
+}

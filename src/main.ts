@@ -1,12 +1,13 @@
-import { App, Notice, Plugin, PluginSettingTab } from 'obsidian';
+import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
 import { renderProValueCard, PRO_TOOLS_URL, PRO_STARTER_VAULT_URL, PRO_MONTHLY_CHECKOUT_URL } from './license/pro-value-card';
 export * from './core';
 
 interface PluginSettings {
 	enabled: boolean;
+	allowedFolders: string;
 }
 
-const DEFAULT_SETTINGS: PluginSettings = { enabled: true };
+const DEFAULT_SETTINGS: PluginSettings = { enabled: true, allowedFolders: '' };
 
 export default class McpVaultSearchBridgePlugin extends Plugin {
 	settings: PluginSettings = { ...DEFAULT_SETTINGS };
@@ -22,6 +23,10 @@ export default class McpVaultSearchBridgePlugin extends Plugin {
 			},
 		});
 		this.addSettingTab(new SettingsTab(this.app, this));
+	}
+
+	async saveSettings(): Promise<void> {
+		await this.saveData(this.settings);
 	}
 
 	onunload(): void {
@@ -41,10 +46,22 @@ class SettingsTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		containerEl.createEl('h2', { text: 'MCP Vault Search Bridge' });
+		new Setting(containerEl)
+			.setName('Allowed folders')
+			.setDesc('Optional comma-separated folder allowlist for MCP search requests. Leave blank to allow all folders.')
+			.addText((text) =>
+				text
+					.setPlaceholder('Projects, Notes/Public')
+					.setValue(this.plugin.settings.allowedFolders)
+					.onChange(async (value) => {
+						this.plugin.settings.allowedFolders = value.trim();
+						await this.plugin.saveSettings();
+					})
+			);
 		renderProValueCard(containerEl, {
 			pluginId: 'mcp-vault-search-bridge',
 			surface: 'settings',
-			proFeatures: ["Filter MCP search results by folder allowlists and tags", "Generate one-click Claude Desktop and Cursor MCP configs", "Audit every local MCP search request in a vault log"],
+			proFeatures: ['Filter MCP search results by folder allowlists and tags', 'Generate one-click Claude Desktop and Cursor MCP configs', 'Audit every local MCP search request in a vault log'],
 		});
 		const links = containerEl.createDiv({ cls: 'pf-notemods-links' });
 		links.createEl('a', { text: 'Free Obsidian web tools', href: PRO_TOOLS_URL });

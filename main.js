@@ -82,45 +82,105 @@ function renderProValueCard(containerEl, options) {
 
 // src/core.ts
 function normalizeFolderPath(p) {
-  return (p || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const raw = (p || "").replace(/\\/g, "/").trim();
+  const stack = [];
+  for (const seg of raw.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (stack.length > 0) stack.pop();
+      else return "..";
+      continue;
+    }
+    stack.push(seg);
+  }
+  return stack.join("/");
 }
 function isPathAllowed(docPath, allowFolders) {
-  if (!Array.isArray(allowFolders) || allowFolders.length === 0) return true;
   const normDoc = normalizeFolderPath(docPath);
+  if (normDoc === "..") return false;
+  if (!Array.isArray(allowFolders) || allowFolders.length === 0) return true;
   return allowFolders.some((f) => {
     const nf = normalizeFolderPath(f);
+    if (nf === "..") return false;
     return nf === "" || normDoc === nf || normDoc.startsWith(`${nf}/`);
   });
 }
+function parseQueryTokens(query) {
+  const phrases = [];
+  const tagFilters = [];
+  const terms = [];
+  const stripped = query.replace(/"([^"]+)"/g, (_m, phrase) => {
+    const clean = phrase.trim().toLowerCase();
+    if (clean) phrases.push(clean);
+    return " ";
+  });
+  for (const raw of stripped.split(/\s+/).filter(Boolean)) {
+    if (raw.startsWith("#") && raw.length > 1) {
+      tagFilters.push(raw.slice(1).toLowerCase());
+    } else {
+      terms.push(raw.toLowerCase());
+    }
+  }
+  return { phrases, tagFilters, terms };
+}
+function stringifyFrontmatter(frontmatter) {
+  if (!frontmatter || typeof frontmatter !== "object") return "";
+  const parts = [];
+  for (const [k, v] of Object.entries(frontmatter)) {
+    if (v === null || v === void 0) continue;
+    const text = Array.isArray(v) ? v.map((item) => String(item ?? "")).join(" ") : String(v);
+    parts.push(`${k} ${text}`);
+  }
+  return parts.join(" ").toLowerCase();
+}
 function searchDocs(docs, query, allowFolders = [], limit = 20) {
-  const q = (query || "").replace(/^\ufeff/, "").trim().toLowerCase();
+  const q = (query || "").replace(/^\ufeff/, "").trim();
   if (!q || !Array.isArray(docs)) return [];
-  const terms = q.split(/\s+/).filter(Boolean);
+  const { phrases, tagFilters, terms } = parseQueryTokens(q);
+  if (phrases.length === 0 && tagFilters.length === 0 && terms.length === 0) return [];
   const hits = [];
   for (const doc of docs) {
     if (!isPathAllowed(doc.path, allowFolders)) continue;
     const hayTitle = (doc.title || "").toLowerCase();
     const hayBody = (doc.body || "").toLowerCase();
-    const hayTags = (doc.tags || []).join(" ").toLowerCase();
-    let score = 0;
+    const normTags = (doc.tags || []).map((t) => String(t).replace(/^#/, "").toLowerCase());
+    const hayTags = normTags.join(" ");
+    const hayFm = stringifyFrontmatter(doc.frontmatter);
+    if (tagFilters.length > 0 && !tagFilters.every((tf) => normTags.some((nt) => nt === tf || nt.startsWith(`${tf}/`)))) {
+      continue;
+    }
+    let score = tagFilters.length * 4;
+    for (const p of phrases) {
+      if (hayTitle.includes(p)) score += 8;
+      if (hayBody.includes(p)) score += 4;
+      if (hayFm.includes(p)) score += 3;
+    }
     for (const t of terms) {
       if (hayTitle.includes(t)) score += 5;
       if (hayTags.includes(t)) score += 3;
+      if (hayFm.includes(t)) score += 2;
       if (hayBody.includes(t)) score += 1;
     }
     if (score > 0) {
-      const idx = hayBody.indexOf(terms[0]);
-      const start = Math.max(0, idx - 30);
+      const snippetNeedles = [...phrases, ...terms];
+      let bestIdx = -1;
+      for (const needle of snippetNeedles) {
+        const found = hayBody.indexOf(needle);
+        if (found !== -1 && (bestIdx === -1 || found < bestIdx)) {
+          bestIdx = found;
+        }
+      }
+      const start = bestIdx === -1 ? 0 : Math.max(0, bestIdx - 30);
       const snippet = (doc.body || "").slice(start, start + 140).replace(/\s+/g, " ").trim();
       hits.push({ path: doc.path, title: doc.title, score, snippet });
     }
   }
   hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
-  return hits.slice(0, Math.max(1, Math.min(limit, 100)));
+  return hits.slice(0, Math.max(1, Math.min(Number(limit) || 20, 100)));
 }
 
 // src/main.ts
-var DEFAULT_SETTINGS = { enabled: true };
+var DEFAULT_SETTINGS = { enabled: true, allowedFolders: "" };
 var McpVaultSearchBridgePlugin = class extends import_obsidian.Plugin {
   constructor() {
     super(...arguments);
@@ -138,6 +198,9 @@ var McpVaultSearchBridgePlugin = class extends import_obsidian.Plugin {
     });
     this.addSettingTab(new SettingsTab(this.app, this));
   }
+  async saveSettings() {
+    await this.saveData(this.settings);
+  }
   onunload() {
     this.settings = { ...DEFAULT_SETTINGS };
   }
@@ -151,6 +214,12 @@ var SettingsTab = class extends import_obsidian.PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.createEl("h2", { text: "MCP Vault Search Bridge" });
+    new import_obsidian.Setting(containerEl).setName("Allowed folders").setDesc("Optional comma-separated folder allowlist for MCP search requests. Leave blank to allow all folders.").addText(
+      (text) => text.setPlaceholder("Projects, Notes/Public").setValue(this.plugin.settings.allowedFolders).onChange(async (value) => {
+        this.plugin.settings.allowedFolders = value.trim();
+        await this.plugin.saveSettings();
+      })
+    );
     renderProValueCard(containerEl, {
       pluginId: "mcp-vault-search-bridge",
       surface: "settings",
